@@ -142,7 +142,7 @@ export function effectiveEndOf(item, duration) {
  */
 export const TRANSICION_APAGADA = Object.freeze({ activa: false, fadeInMs: 0, holdMs: 0, fadeOutMs: 0, fundidoAudio: false });
 
-export function useContinuousTvPlayers({ current, eventId, token, unlocked, muted = false, playing = true, autoAdvance = true, onFuenteTerminada = null, captionsEnabled = false, transicion = TRANSICION_APAGADA, reportar = true, sinTransicion = false }) {
+export function useContinuousTvPlayers({ current, eventId, token, unlocked, muted = false, volumenGeneral = 100, playing = true, autoAdvance = true, onFuenteTerminada = null, captionsEnabled = false, transicion = TRANSICION_APAGADA, reportar = true, sinTransicion = false }) {
   const [visiblePlayer, setVisiblePlayer] = useState(0);
   // Fase del GIF de transición: 'idle' | 'entering' | 'static' | 'leaving'.
   const [transitionPhase, setTransitionPhase] = useState("idle");
@@ -217,6 +217,28 @@ export function useContinuousTvPlayers({ current, eventId, token, unlocked, mute
       } catch { /* el player todavía puede estar inicializando */ }
     }
   }, [muted, readyCount]);
+
+  // Volumen general del DJ (0-100, lo maneja Producción): escala el volumen
+  // propio de cada canción. Va por ref porque las rampas y las cargas lo leen
+  // en el momento, no en el render. Como el de cada canción, sólo baja: el
+  // player de YouTube no amplifica más allá de 100.
+  const volumenGeneralRef = useRef(volumenGeneral);
+  volumenGeneralRef.current = volumenGeneral;
+  /** Volumen real de un item: el suyo (0-100) por el general. */
+  const volumenDe = (item) => {
+    const general = Math.min(100, Math.max(0, Number(volumenGeneralRef.current) || 0));
+    return Math.round(((item?.youtube_volume ?? 100) * general) / 100);
+  };
+
+  // Mover el general se aplica ya al player que suena. Con una rampa en curso
+  // (fundido entre canciones) se la deja terminar: el cambio de canción
+  // siguiente ya sale con el valor nuevo.
+  useEffect(() => {
+    const index  = activeIndexRef.current;
+    const player = playersRef.current[index];
+    if (!player || !readyRef.current[index] || fadesRef.current[index] || transitionRef.current) return;
+    try { player.setVolume(volumenDe(displayedItemRef.current)); } catch { /* player inicializando */ }
+  }, [volumenGeneral, readyCount]);
 
   const applyCaptions = useCallback((player) => {
     if (!player) return;
@@ -434,7 +456,7 @@ export function useContinuousTvPlayers({ current, eventId, token, unlocked, mute
       later(() => setTransitionPhase("static"), fadeInMs);
       if (!fundidoAudio) return;
       const index = activeIndexRef.current;
-      const volume = sourceItem?.youtube_volume ?? 100;
+      const volume = volumenDe(sourceItem);
       debug(`Fundido de audio — player ${index === 0 ? "A" : "B"} ${volume} → 0 en ${fadeInMs}ms`);
       fadeVolume(index, playersRef.current[index], volume, 0, Math.max(1, fadeInMs));
     };
@@ -447,7 +469,7 @@ export function useContinuousTvPlayers({ current, eventId, token, unlocked, mute
     const undoOutro = (sourceItem) => {
       const index  = activeIndexRef.current;
       const player = playersRef.current[index];
-      const volume = sourceItem?.youtube_volume ?? 100;
+      const volume = volumenDe(sourceItem);
       cancelFade(index);
       try {
         player?.setVolume(volume);
@@ -535,7 +557,7 @@ export function useContinuousTvPlayers({ current, eventId, token, unlocked, mute
       const item      = slot.item;
       const elapsed   = Date.now() - transition.startedAt;
       const remaining = Math.max(0, crossfadeMsRef.current - elapsed);
-      const volume    = item.youtube_volume ?? 100;
+      const volume    = volumenDe(item);
 
       later(() => {
         if (transitionRef.current !== transition) return;
@@ -653,7 +675,7 @@ export function useContinuousTvPlayers({ current, eventId, token, unlocked, mute
 
       if (!item.youtube_id) { onSlotFailure(index, item.id, "missing-video-id"); return false; }
       try {
-        player.setVolume(asCurrent ? (item.youtube_volume ?? 100) : 0);
+        player.setVolume(asCurrent ? volumenDe(item) : 0);
         player.loadVideoById(videoOptions(item));
       } catch (error) {
         console.error("[TV] fallo al cargar el video", error);

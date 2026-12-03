@@ -13,6 +13,7 @@ import HistorialTab from "./HistorialTab";
 import PanelSection from "./PanelSection";
 import EventoFueraDeVivo from "./sections/EventoFueraDeVivo";
 import CorreccionRapida from "./CorreccionRapida";
+import VolumenDj from "./VolumenDj";
 
 /**
  * Consola «En vivo» — la vista de cabina.
@@ -166,6 +167,9 @@ export default function PantallaConsola({ shared }) {
           {event.voting_frozen && <div className="pdj-campo-hint">El ranking visible está bloqueado; los votos siguen entrando.</div>}
           {event.voting_disabled && <div className="pdj-campo-hint" style={{ color: P.amarillo }}>La votación está desactivada.</div>}
         </SonandoAhora>
+
+        {/* Volumen general de la TV: lo maneja Producción desde el celular. */}
+        <VolumenDj event={event} onError={onError} />
 
         {/* Corrección rápida: las 3 que sonaron y las 3 próximas, editables. */}
         <button type="button" className="pdj-cr-abrir" onClick={() => setCorreccion(true)}>

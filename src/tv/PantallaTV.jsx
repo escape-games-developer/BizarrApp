@@ -402,7 +402,10 @@ function TvTransicion({ phase, gif, area, fadeInMs, fadeOutMs }) {
  * su recorte y su volumen, sobre una pantalla con el logo y el título. Avisa
  * al terminar (o si el archivo no carga) para que arranque el tema siguiente.
  */
-function TandaAudio({ tanda, logo, muted, onTerminar }) {
+function TandaAudio({ tanda, logo, muted, volumenGeneral = 100, onTerminar }) {
+  // El volumen de la tanda por el general del DJ. Se reaplica en cada render,
+  // así mover el general en Producción la baja mientras suena.
+  const volumen = Math.min(1, Math.max(0, tanda.volumen * (volumenGeneral / 100)));
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 120, background: C.bg,
       display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "3vh" }}>
@@ -410,8 +413,9 @@ function TandaAudio({ tanda, logo, muted, onTerminar }) {
       <div style={{ fontFamily: "Syne, sans-serif", fontWeight: 900, fontSize: "3vh", letterSpacing: ".18em",
         color: "rgba(240,232,255,.55)", textAlign: "center", maxWidth: "80vw" }}>📢 {tanda.titulo}</div>
       <audio src={tanda.url} autoPlay muted={muted}
+        ref={(el) => { if (el) el.volume = volumen; }}
         onLoadedMetadata={(e) => {
-          e.currentTarget.volume = tanda.volumen;
+          e.currentTarget.volume = volumen;
           if (tanda.inicio) e.currentTarget.currentTime = tanda.inicio;
         }}
         onTimeUpdate={(e) => { if (tanda.fin && e.currentTarget.currentTime >= tanda.fin) onTerminar(); }}
@@ -473,6 +477,9 @@ export default function PantallaTV({ modo = "tv" }) {
 
   const { event, candidates, current, loading } =
     usePantallaEvent({ eventId, client: supabaseAnon });
+  // Volumen general del DJ (0-100, `pantalla_events.dj_volumen`): lo mueve
+  // Producción desde «DJ en vivo» y escala el de cada canción y el de las tandas.
+  const volumenDj = Math.min(100, Math.max(0, Number(event?.dj_volumen ?? 100) || 0));
 
   // El diseño de la TV es `pantalla_events.tv_canvas_config`: es lo que guarda
   // el Diseñador TV y lo que hace que se vea igual en cualquier máquina. Llega
@@ -710,6 +717,7 @@ export default function PantallaTV({ modo = "tv" }) {
     // sin esta espera los creaba sobre la nada y quedaba en negro.
     useContinuousTvPlayers({ current: fuente, eventId, token, unlocked: unlocked && !!eventId && !loading,
       muted: telepronter || !screenAudioOn || muteDj,
+      volumenGeneral: volumenDj,
       playing: reproduciendo,
       // La performance no es la canción del evento: si la TV pidiera avanzar
       // al terminarla, el servidor archivaría la canción del DJ que está
@@ -1078,7 +1086,7 @@ export default function PantallaTV({ modo = "tv" }) {
           juego encima (que tapa todo) se calla, igual que el DJ. */}
       {audioTanda && (
         <TandaAudio key={audioTanda.clave} tanda={audioTanda} logo={marca.logo || "/logo.png"}
-          muted={telepronter || !screenAudioOn || muteDj} onTerminar={terminarTanda}/>
+          muted={telepronter || !screenAudioOn || muteDj} volumenGeneral={volumenDj} onTerminar={terminarTanda}/>
       )}
 
       {!soloVideo && <Reacciones eventId={eventId} size={canvasConfig.screen.reactionEmojiSize}/>}
