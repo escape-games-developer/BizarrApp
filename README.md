@@ -15,7 +15,7 @@ Sistema interactivo para eventos en vivo. Conecta la pantalla gigante del bar co
 | Realtime | **Pendiente**: Ably / Pusher / Supabase Realtime |
 | Auth | **Pendiente**: Supabase Auth / Firebase Auth |
 | Base de datos | **Pendiente**: Supabase / PlanetScale |
-| Deploy | Vercel (recomendado) |
+| Deploy | Cloudflare Workers — `npm run deploy` → https://app.bizarrenbar.com.ar |
 
 ---
 
@@ -171,7 +171,7 @@ y cargarlos con un fetch en el inicio de sesión del admin.
 - [ ] Logo en `/public/logo.png`
 - [ ] Supabase / Firebase Auth configurado
 - [ ] Realtime (Ably o Supabase) para sincronizar admin → clientes
-- [ ] HTTPS habilitado en producción (Vercel lo hace automático)
+- [ ] HTTPS habilitado en producción (Cloudflare lo hace automático)
 - [ ] Variables de entorno en `.env` (nunca hardcodear API keys)
 - [ ] Email transaccional configurado (Resend / SendGrid)
 - [ ] Test en iPhone (Safari) y Android (Chrome)
@@ -188,7 +188,7 @@ y cargarlos con un fetch en el inicio de sesión del admin.
 | Email transaccional | 0.5 día |
 | QR + landing de entrada | 0.5 día |
 | Testing en dispositivos | 2 días |
-| Deploy Vercel + dominio | 0.5 día |
+| Deploy Cloudflare + dominio | 0.5 día |
 | **Total** | **~6-7 días** |
 
 ---

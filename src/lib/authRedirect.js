@@ -19,7 +19,7 @@ export const AUTH_CALLBACK_PATH = "/auth/callback";
 /** Vista del menú a la que vuelve el cliente después de confirmar: Noti. */
 export const HOME_VIEW = "novedades";
 
-/** Origen de la app. En el bar puede ser el dominio de Vercel o localhost. */
+/** Origen de la app. En el bar es https://app.bizarrenbar.com.ar o localhost. */
 export function appOrigin() {
   return window.location.origin;
 }
