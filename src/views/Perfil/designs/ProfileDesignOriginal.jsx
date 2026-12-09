@@ -80,7 +80,7 @@ function ModeTitle({ children, skin }) {
 
 export default function ProfileDesignOriginal({ profile, skin = JORGE_PROFILE_SKIN }) {
   const { user, team, emailSent, steps, currentStep, completion,
-          canChangePassword, hasAccount, actions } = profile;
+          canChangePassword, hasAccount, edicionSimple, actions } = profile;
   const { requestGeo, startEdit, saveProfile, logout, changePassword, deleteAccount } = actions;
   const { muted, ok: OK_GREEN } = skin;
 
@@ -124,7 +124,7 @@ export default function ProfileDesignOriginal({ profile, skin = JORGE_PROFILE_SK
       {mode === "edit" ? (
         <>
           <ModeTitle skin={skin}>✏️ Editar perfil</ModeTitle>
-          <ProfileEditCard user={user} onSave={saveProfile} compact={short}
+          <ProfileEditCard user={user} onSave={saveProfile} compact={short} soloAliasTeam={edicionSimple}
             onCancel={()=>setMode("view")}
             onSaved={()=>{ setMode("view"); setNotice("Listo, guardamos tus cambios."); }}/>
         </>

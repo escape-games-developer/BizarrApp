@@ -9,7 +9,7 @@ import { resolveProfileDesign, profileRendererForDesign } from "./designs/regist
 import { useClientDesign } from "../../hooks/realtime/useClientDesign";
 
 // ─── Login ────────────────────────────────────────────────────────────────────
-export function LoginView({ onLogin, onGoRegister, onGoForgot, onGuestLogin }) {
+export function LoginView({ onLogin, onGoRegister, onGoForgot, onGuestLogin, registerLabel = "¿Primera vez? Registrate acá" }) {
   const [email,   setEmail]   = useState("");
   const [pass,    setPass]    = useState("");
   const [error,   setError]   = useState("");
@@ -101,11 +101,12 @@ export function LoginView({ onLogin, onGoRegister, onGoForgot, onGuestLogin }) {
         color:"rgba(255,215,0,.55)",fontSize:12,cursor:"pointer",marginTop:16,textDecoration:"underline" }}>
         Olvidé mi contraseña
       </button>
-      {/* Sin onGoRegister el registro está cerrado (Admin → Ajustes → Registro de clientes). */}
+      {/* Sin onGoRegister el registro está cerrado (Admin → Ajustes → Registro de clientes).
+          Con el Acceso rápido activo, vuelve a la entrada con alias + team. */}
       {onGoRegister && (
         <button onClick={onGoRegister} style={{ background:"none",border:"none",
           color:"rgba(255,215,0,.45)",fontSize:12,cursor:"pointer",marginTop:10,textDecoration:"underline" }}>
-          ¿Primera vez? Registrate acá
+          {registerLabel}
         </button>
       )}
       {guestEnabled && (
@@ -137,7 +138,8 @@ export function LoginView({ onLogin, onGoRegister, onGoForgot, onGuestLogin }) {
 // Las acciones de Auth llegan de la instancia de `useAuth()` de App: esta vista
 // no crea otra.
 export default function ProfileView({ user, onSave, onRegister, onCompleteRegistration, regStep, setRegStep,
-                                      onLogout, onResendConfirmation, onChangePassword, onDeleteAccount, isGuest }) {
+                                      onLogout, onResendConfirmation, onChangePassword, onDeleteAccount, isGuest,
+                                      esAccesoRapido = false }) {
   const {
     step, setStep,
     name, setName, avatarSrc, setAvatarSrc, selAv, setSelAv, photoUrl,
@@ -151,7 +153,7 @@ export default function ProfileView({ user, onSave, onRegister, onCompleteRegist
   } = useProfileController({
     user, onSave, onRegister, onCompleteRegistration, regStep, setRegStep,
     logout: onLogout, resendConfirmation: onResendConfirmation,
-    changePassword: onChangePassword, deleteAccount: onDeleteAccount, isGuest,
+    changePassword: onChangePassword, deleteAccount: onDeleteAccount, isGuest, esAccesoRapido,
   });
 
   // Diseño activo de "Mi Perfil" (Diseñador Cliente → client_design_active), en vivo.

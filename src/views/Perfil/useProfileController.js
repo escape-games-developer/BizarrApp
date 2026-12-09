@@ -19,7 +19,7 @@ export const STEP_LABELS = ["Identidad","Equipo","¡A jugar!","Cuenta","¡Listo!
  */
 export function useProfileController({
   user, onSave, onRegister, onCompleteRegistration, regStep, setRegStep,
-  logout, resendConfirmation, changePassword, deleteAccount, isGuest,
+  logout, resendConfirmation, changePassword, deleteAccount, isGuest, esAccesoRapido = false,
 }) {
   // Registro con mail primero: el mail viene validado y no se puede cambiar.
   const emailFijo = !!user?.registroPendiente;
@@ -133,13 +133,23 @@ export function useProfileController({
   // ── Datos de "Mi Perfil" (paso 5) que consumen los diseños ──────────────────
   const userTeam   = user?.team ? TEAMS[user.team] : null;
   const hasAccount = !!(user?.registered && user?.email);
+  // Acceso rápido: sin mail ni contraseña, pero ya es un cliente adentro del
+  // bar. Se muestra como perfil terminado (sin pasos de registro) y sólo se
+  // editan alias y team.
+  const perfilCompleto = hasAccount || esAccesoRapido;
+  const completionAlias = user ? [
+    {id:"name",    icon:"👤",label:"Alias",    val:user.name,                        ok:!!user.name},
+    {id:"team",    icon:user.team?userTeam.emoji:"❓",
+                     label:"Equipo", val:user.team?userTeam.name:"Sin elegir",ok:!!user.team},
+    {id:"location",icon:"📍",label:"Ubicación",val:user.geoOk?"Verificada en el bar":"No verificada",ok:!!user.geoOk},
+  ] : [];
   const profile = user ? {
     user,
     team:       userTeam,
     emailSent,
     steps:      STEP_LABELS,
     currentStep: step,
-    completion: [
+    completion: esAccesoRapido ? completionAlias : [
       {id:"name",    icon:"👤",label:"Nombre",   val:user.name,                        ok:!!user.name},
       {id:"avatar",  icon:"🎭",label:"Avatar",   val:"Configurado",                    ok:!!(user.avatarId||user.photoUrl)},
       {id:"team",    icon:user.team?userTeam.emoji:"❓",
@@ -149,13 +159,17 @@ export function useProfileController({
       {id:"location",icon:"📍",label:"Ubicación",val:user.geoOk?"Verificada":"No verificada",ok:!!user.geoOk},
     ],
     needsLocation:     !user.geoOk && user.registered,
+    // Edición en el lugar reducida a alias + team (ver ProfileEditCard).
+    edicionSimple:     esAccesoRapido,
     // Solo tiene sentido con cuenta de Auth detrás: quien eligió
     // "ahora no, solo la carta" no tiene contraseña que cambiar.
     canChangePassword: hasAccount,
     // Cuenta creada y confirmada: el Perfil deja de ser un registro (sin barra
     // de pasos) y se edita en el lugar desde el menú ⋮.
-    hasAccount,
-    actions: { requestGeo, startEdit, saveProfile, logout, changePassword, deleteAccount },
+    hasAccount: perfilCompleto,
+    actions: { requestGeo, startEdit, saveProfile, logout, changePassword,
+               // Sin contraseña no hay cómo confirmar el borrado: se sale con "Cerrar sesión".
+               deleteAccount: esAccesoRapido ? null : deleteAccount },
   } : null;
 
   return {

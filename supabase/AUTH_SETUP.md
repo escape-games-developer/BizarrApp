@@ -74,23 +74,20 @@ where u.email_confirmed_at is not null and p.registered is not true;
 **Site URL** — el dominio de producción de la WebApp:
 
 ```
-https://TU-DOMINIO.vercel.app
+https://app.bizarrenbar.com.ar
 ```
 
 **Redirect URLs** — hay que agregar las cuatro. Sin esto Supabase ignora el
 `redirectTo` y manda todo al Site URL, y el link "no hace nada":
 
 ```
-https://TU-DOMINIO.vercel.app/auth/callback
-https://TU-DOMINIO.vercel.app/auth/callback?next=reset
+https://app.bizarrenbar.com.ar/auth/callback
+https://app.bizarrenbar.com.ar/auth/**
 http://localhost:5173/auth/callback
 http://localhost:5173/auth/callback?next=reset
 ```
 
-Si el bar usa dominio propio (ej. `https://bizarren.app`), agregá también sus
-dos variantes. También sirve el comodín `https://TU-DOMINIO.vercel.app/auth/**`.
-
-> Reemplazá `TU-DOMINIO.vercel.app` por el dominio real antes de cargarlo.
+El comodín `/auth/**` cubre todas las variantes de `?next=`.
 
 ---
 
@@ -180,8 +177,9 @@ bar y un remitente tipo `hola@bizarren.app`. Después subí los límites en
 
 ## 6. Deploy
 
-`vercel.json` ya reescribe todas las rutas a `index.html`, así que
-`/auth/callback` funciona sin tocar nada en Vercel.
+Cloudflare Workers (`wrangler.jsonc`, `not_found_handling: single-page-application`)
+sirve `index.html` para toda ruta desconocida, así que `/auth/callback`
+funciona sin configuración extra.
 
 ---
 
@@ -287,3 +285,36 @@ Escenario y Pantalla a cualquier cliente logueado, sin verificar ubicación.
 Los usuarios anónimos se acumulan en `auth.users` y no se limpian solos.
 Conviene una tarea de borrado periódico (`is_anonymous = true` y
 `created_at < now() - interval '1 day'`) antes de dejarlo prendido mucho tiempo.
+
+---
+
+## Acceso rápido (alias + team)
+
+Admin → Ajustes → Registro de clientes → **⚡ Acceso rápido**. Migración
+`20261208120000_acceso_rapido.sql`.
+
+- **Excluyente con el registro.** Prenderlo apaga "Registro completo" y
+  "Registro con mail primero", y al revés. Lo garantiza el CHECK
+  `admin_ui_registro_valido` de la base, no sólo la UI.
+- **Flujo del cliente.** Sin sesión, la app abre directo el formulario de alias
+  + team (por ejemplo, desde el QR de la pantalla). "Entrar" pide la ubicación,
+  hace `signInAnonymously()` con `{ name, team, acceso_rapido: true }` en la
+  metadata y llama a `acceso_rapido_entrar(alias, team, lat, lng)`. Después de
+  entrar vuelve a la sección a la que apuntaba el QR.
+- **La ubicación la valida el server.** `acceso_rapido_entrar` recalcula la
+  distancia al bar (Haversine, 100 m, mismas coordenadas que
+  `src/constants/theme.js`) y rechaza con `fuera_del_bar:<metros>`. También
+  exige sesión anónima y el modo activo en ese momento. Deja `geo_ok = true`.
+  Si cambian las coordenadas del bar, hay que cambiarlas en los dos lados.
+- **Sesión persistente.** Es una sesión de Supabase Auth guardada en
+  localStorage con refresh token: sobrevive a cerrar la pestaña y a la app en
+  segundo plano. El plan Free no tiene time-box ni timeout por inactividad. La
+  sesión única no aplica a anónimos.
+- **Clientes con cuenta.** Siguen entrando con mail desde "Ya tengo cuenta".
+- **Modo invitado.** Mientras el acceso rápido esté activo, el botón
+  «Entrar como invitado» (que no pide ubicación) no se muestra.
+- **Requisitos en Supabase.** "Allow anonymous sign-ins" habilitado y un límite
+  de altas anónimas por IP acorde al bar (Auth → Rate Limits): mucha gente
+  comparte el WiFi del bar, o sea la misma IP.
+- **Admin → Usuarios** no lista anónimos (filtra `is_anonymous`): los clientes
+  de acceso rápido no aparecen ahí, pero sí en presencia, juegos y sorteos.

@@ -1,0 +1,22 @@
+// Deploy de BizarrApp en Cloudflare Workers (assets estáticos).
+// Reemplaza a vercel.json: sirve dist/ y manda toda ruta desconocida
+// (/admin, /pantalla, /tv, /auth/callback, ...) a index.html.
+//
+//   npm run deploy     → build + wrangler deploy
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bizarrapp",
+  // Cuenta "Sevenheaddragons" (se entra con el usuario pidesarrollador):
+  // es donde vive la zona bizarrenbar.com.ar. Un Worker solo puede tomar un
+  // dominio propio de una zona de su misma cuenta.
+  "account_id": "72c917120dd58e51b1b35e5f16b90a39",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [
+    { "pattern": "app.bizarrenbar.com.ar", "custom_domain": true }
+  ],
+  "workers_dev": true
+}
