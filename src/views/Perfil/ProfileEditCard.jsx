@@ -18,7 +18,9 @@ import AvatarPicker from "./AvatarPicker";
 const LABEL = { fontSize:11,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",
   color:"rgba(255,215,0,.55)",marginBottom:5 };
 
-export default function ProfileEditCard({ user, onSave, onCancel, onSaved, compact = false }) {
+// `soloAliasTeam` (Acceso rápido): el cliente no tiene cuenta, así que se
+// editan sólo el alias y el team — sin avatar, teléfono ni mail.
+export default function ProfileEditCard({ user, onSave, onCancel, onSaved, compact = false, soloAliasTeam = false }) {
   const [name,      setName]      = useState(user.name || "");
   const [avatarSrc, setAvatarSrc] = useState(user.photoUrl ? "photo" : "preset");
   const [selAv,     setSelAv]     = useState(user.avatarId || null);
@@ -36,10 +38,10 @@ export default function ProfileEditCard({ user, onSave, onCancel, onSaved, compa
 
   const phoneDigits = phone.replace(/\D/g, "");
   const missing = [
-    !name.trim()               && "tu nombre",
-    !(usePhoto || selAv)       && "un avatar",
+    !name.trim()               && (soloAliasTeam ? "tu alias" : "tu nombre"),
+    !soloAliasTeam && !(usePhoto || selAv) && "un avatar",
     !team                      && "un equipo",
-    phoneDigits.length < 8     && "el teléfono (mín. 8 dígitos)",
+    !soloAliasTeam && phoneDigits.length < 8 && "el teléfono (mín. 8 dígitos)",
   ].filter(Boolean);
   const canSave = missing.length === 0;
 
@@ -47,7 +49,7 @@ export default function ProfileEditCard({ user, onSave, onCancel, onSaved, compa
     if (!canSave || saving) return;
     setSaving(true); setError("");
     try {
-      const result = await onSave({
+      const result = await onSave(soloAliasTeam ? { name: name.trim(), team } : {
         name:  name.trim(),
         ...(usePhoto
           ? { photoUrl, avatarId:null, avatarEmoji:null }
@@ -62,7 +64,7 @@ export default function ProfileEditCard({ user, onSave, onCancel, onSaved, compa
     } finally {
       setSaving(false);
     }
-  }, [canSave, saving, onSave, name, usePhoto, photoUrl, selAv, selAvData, team, phoneDigits, onSaved]);
+  }, [canSave, saving, onSave, name, usePhoto, photoUrl, selAv, selAvData, team, phoneDigits, onSaved, soloAliasTeam]);
 
   const gap   = compact ? 10 : 14;
   const input = { marginBottom:0, padding:compact ? "9px 12px" : "11px 14px" };
@@ -75,7 +77,7 @@ export default function ProfileEditCard({ user, onSave, onCancel, onSaved, compa
           <AvatarDisplay user={previewUser} size={compact ? 44 : 56} fontSize={compact ? 20 : 26}/>
           <div style={{ flex:1,minWidth:0 }}>
             <div style={{ ...LABEL,display:"flex",justifyContent:"space-between" }}>
-              <span>Nombre o seudónimo</span>
+              <span>{soloAliasTeam ? "Alias o nombre" : "Nombre o seudónimo"}</span>
               <span style={{ color:"rgba(245,230,192,.25)",letterSpacing:0 }}>{name.length}/24</span>
             </div>
             <input className="input-field" style={input} placeholder="¿Cómo querés que te vean?"
@@ -83,11 +85,13 @@ export default function ProfileEditCard({ user, onSave, onCancel, onSaved, compa
           </div>
         </div>
 
-        <div>
-          <div style={LABEL}>Avatar</div>
-          <AvatarPicker compact avatarSrc={avatarSrc} setAvatarSrc={setAvatarSrc}
-            selAv={selAv} setSelAv={setSelAv} photoUrl={photoUrl} onPhoto={setPhotoUrl}/>
-        </div>
+        {!soloAliasTeam && (
+          <div>
+            <div style={LABEL}>Avatar</div>
+            <AvatarPicker compact avatarSrc={avatarSrc} setAvatarSrc={setAvatarSrc}
+              selAv={selAv} setSelAv={setSelAv} photoUrl={photoUrl} onPhoto={setPhotoUrl}/>
+          </div>
+        )}
 
         <div>
           <div style={LABEL}>Equipo</div>
@@ -108,16 +112,20 @@ export default function ProfileEditCard({ user, onSave, onCancel, onSaved, compa
           </div>
         </div>
 
-        <div>
-          <div style={LABEL}>Teléfono</div>
-          <input className="input-field" style={input} type="tel" inputMode="tel" placeholder="Ej: 1123456789"
-            value={phone} onChange={(e)=>{ setPhone(e.target.value); setError(""); }}/>
-        </div>
+        {!soloAliasTeam && (
+          <>
+            <div>
+              <div style={LABEL}>Teléfono</div>
+              <input className="input-field" style={input} type="tel" inputMode="tel" placeholder="Ej: 1123456789"
+                value={phone} onChange={(e)=>{ setPhone(e.target.value); setError(""); }}/>
+            </div>
 
-        <div style={{ fontSize:12.5,color:"rgba(245,230,192,.4)",lineHeight:1.4 }}>
-          📧 <span style={{ color:"rgba(245,230,192,.7)",wordBreak:"break-all" }}>{user.email}</span>
-          <span style={{ color:"rgba(245,230,192,.28)" }}> · tu usuario para entrar, no se puede cambiar.</span>
-        </div>
+            <div style={{ fontSize:12.5,color:"rgba(245,230,192,.4)",lineHeight:1.4 }}>
+              📧 <span style={{ color:"rgba(245,230,192,.7)",wordBreak:"break-all" }}>{user.email}</span>
+              <span style={{ color:"rgba(245,230,192,.28)" }}> · tu usuario para entrar, no se puede cambiar.</span>
+            </div>
+          </>
+        )}
       </div>
 
       <div style={{ flexShrink:0,paddingTop:gap }}>

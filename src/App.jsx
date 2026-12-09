@@ -29,6 +29,7 @@ import MensajeCliente from "./client/anuncios/MensajeCliente";
 import ProfileView, { LoginView } from "./views/Perfil/ProfileView";
 import ForgotPasswordView from "./views/Auth/ForgotPasswordView";
 import { RegistroMailView, ElegirRegistroView } from "./views/Auth/RegistroMailView";
+import AccesoRapidoView from "./views/Auth/AccesoRapidoView";
 
 const VIEWS            = ["novedades", "menu", "pantalla", "games", "escenario", "profile"];
 
@@ -38,9 +39,9 @@ const destinoDeLink = (view, params) =>
   view === "games" && params.get("game") === "duelo" ? "escenario" : view;
 
 export default function BizarrApp() {
-  const { user, regStep, setRegStep, register, requestEmailSignup, completeEmailSignup, login, loginAsGuest,
+  const { user, regStep, setRegStep, register, requestEmailSignup, completeEmailSignup, login, loginAsGuest, loginAlias,
           updateUser, logout, resendConfirmation, changePassword, deleteAccount,
-          isLoggedIn, isGuest, sessionReplaced, clearSessionReplaced } = useAuth();
+          isLoggedIn, isGuest, esAccesoRapido, authListo, sessionReplaced, clearSessionReplaced } = useAuth();
 
   const [view,     setView]     = useState(() => {
     const params    = new URLSearchParams(window.location.search);
@@ -72,10 +73,14 @@ export default function BizarrApp() {
   });
   // Configuración de playlists de YouTube (persiste en localStorage)
   const { config: ytConfig } = useYouTubePlaylistAdmin();
-  // "login" | "elegirRegistro" | "register" | "registroMail" | "forgot"
-  const [authMode,    setAuthMode]    = useState("login");
+  // null (la pantalla de entrada por defecto) | "login" | "elegirRegistro" |
+  // "register" | "registroMail" | "forgot"
+  const [authModeElegido, setAuthMode] = useState(null);
   // Modalidades de registro activas (Admin → Ajustes → Registro de clientes).
-  const { config: registro } = useRegistroConfig();
+  const { config: registro, cargando: registroCargando } = useRegistroConfig();
+  // Con el Acceso rápido activo, la entrada por defecto es alias + team; con
+  // el registro, el login de siempre.
+  const authMode = authModeElegido ?? (registro.accesoRapido ? "rapido" : "login");
   const modoRegistro = registro.completo && registro.mailPrimero ? "elegirRegistro"
     : registro.mailPrimero ? "registroMail"
     : registro.completo ? "register"
@@ -117,6 +122,31 @@ export default function BizarrApp() {
       window.history.replaceState({}, document.title, url.pathname + url.search);
     }
   }, []);
+
+  // Acceso rápido: quien entra sin sesión (típicamente escaneando el QR de la
+  // pantalla) va directo al alias + team. Se espera a que la sesión guardada se
+  // restaure — si no, un cliente que vuelve a abrir la app parecería sin
+  // sesión — y se recuerda la sección a la que apuntaba el QR para llevarlo
+  // ahí apenas entre.
+  const [vueltaTrasEntrar, setVueltaTrasEntrar] = useState(null);
+  const [desvioHecho, setDesvioHecho] = useState(false);
+  useEffect(() => {
+    if (desvioHecho || !authListo || registroCargando) return;
+    setDesvioHecho(true);
+    if (!registro.accesoRapido || isLoggedIn) return;
+    if (view !== "profile") setVueltaTrasEntrar(view === "menu" ? null : view);
+    setView("profile");
+  }, [desvioHecho, authListo, registroCargando, registro.accesoRapido, isLoggedIn, view]);
+
+  const entrarConAlias = useCallback(async (datos) => {
+    const r = await loginAlias(datos);
+    if (r?.ok) {
+      setView(vueltaTrasEntrar || "novedades");
+      setVueltaTrasEntrar(null);
+      setAuthMode(null);
+    }
+    return r;
+  }, [loginAlias, vueltaTrasEntrar]);
 
   // Precarga de Pantalla en segundo plano, cuando la app ya dibujó y el
   // navegador está libre: la primera visita arranca con datos, sin esperar.
@@ -170,7 +200,7 @@ export default function BizarrApp() {
     user, onSave: updateUser, onRegister: register, onCompleteRegistration: completeEmailSignup,
     regStep, setRegStep,
     onLogout: logout, onResendConfirmation: resendConfirmation,
-    onChangePassword: changePassword, onDeleteAccount: deleteAccount, isGuest,
+    onChangePassword: changePassword, onDeleteAccount: deleteAccount, isGuest, esAccesoRapido,
   };
 
   const renderContent = () => {
@@ -191,7 +221,11 @@ export default function BizarrApp() {
       case "profile":
         // Registro con mail primero: el mail ya está validado, falta el formulario.
         if (user?.registroPendiente) return <ProfileView {...profileProps}/>;
+        // Cliente de acceso rápido ya adentro: su perfil (alias + team).
+        if (esAccesoRapido && isLoggedIn) return <ProfileView {...profileProps}/>;
         if (!user?.registered) {
+          if (authMode === "rapido")
+            return <AccesoRapidoView onEntrar={entrarConAlias} onTengoCuenta={() => setAuthMode("login")}/>;
           if (authMode === "elegirRegistro")
             return <ElegirRegistroView onMail={() => setAuthMode("registroMail")}
                      onCompleto={() => setAuthMode("register")} onVolver={() => setAuthMode("login")}/>;
@@ -201,8 +235,13 @@ export default function BizarrApp() {
             return <ForgotPasswordView initialEmail={forgotEmail}
                      onBack={() => setAuthMode("login")}/>;
           return authMode === "login"
-            ? <LoginView onLogin={login} onGoRegister={modoRegistro ? () => setAuthMode(modoRegistro) : null}
-                onGuestLogin={general.modoInvitado ? loginAsGuest : null}
+            ? <LoginView onLogin={login}
+                onGoRegister={registro.accesoRapido ? () => setAuthMode(null)
+                  : modoRegistro ? () => setAuthMode(modoRegistro) : null}
+                registerLabel={registro.accesoRapido ? "¿No tenés cuenta? Entrá con un alias" : undefined}
+                // El invitado de prueba entra sin ubicación: con el Acceso rápido
+                // activo (que exige estar en el bar) no se ofrece.
+                onGuestLogin={general.modoInvitado && !registro.accesoRapido ? loginAsGuest : null}
                 onGoForgot={(email) => { setForgotEmail(email || ""); setAuthMode("forgot"); }}/>
             : <ProfileView {...profileProps}/>;
         }
@@ -292,7 +331,7 @@ export default function BizarrApp() {
               </div>
             )}
             {menuMontado && <MenuFrame visible={view === "menu"}
-              nombreCliente={user?.registered ? user.name : null}/>}
+              nombreCliente={user?.registered || esAccesoRapido ? user.name : null}/>}
         </ClientShell>
         <PushPermissionBanner user={user} />
         {/* Vertical fija, pantalla completa e instalación (sólo la app del cliente). */}

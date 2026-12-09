@@ -239,6 +239,12 @@ export function useAuth() {
   // y no del perfil: el invitado nunca llega a `registered = true`, así que el
   // perfil no puede distinguirlo de una cuenta a medio confirmar.
   const [isGuest, setIsGuest] = useState(false);
+  // Sesión anónima nacida del Acceso rápido (alias + team, verificado en el
+  // bar). Es un isGuest, pero con identidad real: la app la trata como cliente.
+  const [esAccesoRapido, setEsAccesoRapido] = useState(false);
+  // false hasta que termina restoreSession: sin esto, al reabrir la app el
+  // invitado parece deslogueado un instante (isGuest arranca en false).
+  const [authListo, setAuthListo] = useState(false);
   // true cuando este dispositivo quedó afuera porque la cuenta se abrió en
   // otro. App lo muestra como aviso.
   const [sessionReplaced, setSessionReplaced] = useState(false);
@@ -246,20 +252,36 @@ export function useAuth() {
   // ── Restaurar sesión al recargar ────────────────────────────────────────────
   useEffect(() => {
     const restoreSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      // Sin red (el celular volvió de segundo plano sin señal, o el refresh del
+      // token falló por conexión): no es un logout. Se conserva lo que hay en
+      // este dispositivo y supabase-js reintenta el refresh solo.
+      if (!session && sessionError && /fetch|network|timeout/i.test(sessionError.message || "")) {
+        console.warn("[useAuth] Sin conexión al restaurar la sesión — se mantiene la local");
+        const cached = (() => { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { return null; } })();
+        if (cached?.accesoRapido) { setIsGuest(true); setEsAccesoRapido(true); setRegStep(5); }
+        return;
+      }
       if (!session) {
         // No hay sesión activa en Supabase → limpiar localStorage
         localStorage.removeItem(SESSION_KEY);
         setUser(null);
         setRegStep(1);
         setIsGuest(false);
+        setEsAccesoRapido(false);
         return;
       }
 
       const guest = !!session.user.is_anonymous;
       setIsGuest(guest);
+      setEsAccesoRapido(guest && session.user.user_metadata?.acceso_rapido === true);
 
-      const profile = await hydrateProfile(session.user);
+      const hydrated = await hydrateProfile(session.user);
+      // La marca viaja en el perfil cacheado: si al reabrir no hay red, alcanza
+      // con ella para saber que es un cliente de acceso rápido (ver arriba).
+      const profile = hydrated && session.user.user_metadata?.acceso_rapido === true && guest
+        ? { ...hydrated, accesoRapido: true } : hydrated;
+      if (profile !== hydrated) persistSession(profile);
 
       if (profile) {
         setUser(profile);
@@ -284,7 +306,9 @@ export function useAuth() {
       }
     };
 
-    restoreSession();
+    restoreSession()
+      .catch((e) => console.error("[useAuth] restoreSession:", e))
+      .finally(() => setAuthListo(true));
 
     // Escuchar cambios de sesión
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -294,6 +318,7 @@ export function useAuth() {
           setUser(null);
           setRegStep(1);
           setIsGuest(false);
+          setEsAccesoRapido(false);
         }
       }
     );
@@ -321,6 +346,7 @@ export function useAuth() {
       setUser(null);
       setRegStep(1);
       setIsGuest(false);
+      setEsAccesoRapido(false);
       setSessionReplaced(true);
     };
 
@@ -595,6 +621,7 @@ export function useAuth() {
       setUser(null);
       setRegStep(1);
       setIsGuest(false);
+      setEsAccesoRapido(false);
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -677,7 +704,80 @@ export function useAuth() {
       }
 
       setIsGuest(true);
+      setEsAccesoRapido(false);
       const profile = (await hydrateProfile(data.user)) ?? guestProfile(data.user.id);
+      persistSession(profile);
+      setUser(profile);
+      setRegStep(5);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // ── Acceso rápido: alias + team, dentro del bar ─────────────────────────────
+  /**
+   * Admin → Ajustes → Registro de clientes → Acceso rápido. Sin mail ni
+   * contraseña: una sesión anónima de Supabase con el alias y el team.
+   *
+   *   1. Se relee la config: el acceso rápido tiene que estar activo AHORA.
+   *   2. signInAnonymously() con { name, team, acceso_rapido } en la metadata
+   *      (el trigger handle_new_user crea la fila de profiles con eso).
+   *   3. acceso_rapido_entrar() valida en el server alias, team y que las
+   *      coordenadas caigan dentro del bar, y deja geo_ok = true.
+   *   Si el paso 3 falla, la sesión anónima se descarta: no queda nadie a
+   *   medio entrar.
+   *
+   * La sesión queda en localStorage (persistSession de supabase-js) con su
+   * refresh token: sobrevive a cerrar la pestaña y a la app en segundo plano.
+   * La sesión única no aplica a anónimos (cada alias es una cuenta distinta).
+   */
+  const loginAlias = useCallback(async ({ name, team, coords }) => {
+    setLoading(true);
+    try {
+      const alias = (name || "").trim().slice(0, 24);
+      if (!alias) return { ok: false, error: "Poné un alias o tu nombre." };
+      if (!team)  return { ok: false, error: "Elegí tu team." };
+      if (!coords) return { ok: false, error: "Primero verificá que estás en el bar." };
+
+      const { data: registro } = await supabase.rpc("registro_config");
+      if (registro?.accesoRapido !== true)
+        return { ok: false, error: "El acceso rápido no está habilitado. Avisale al staff." };
+
+      const { data, error } = await supabase.auth.signInAnonymously({
+        options: { data: { name: alias, team, acceso_rapido: true } },
+      });
+      if (error) {
+        if (/anonymous.*(disabled|not enabled)|422/i.test(error.message))
+          return { ok: false, error: "El acceso rápido no está habilitado en el servidor. Avisale al staff." };
+        return { ok: false, error: authErrorMessage(error) };
+      }
+
+      const { error: rpcError } = await supabase.rpc("acceso_rapido_entrar", {
+        p_name: alias, p_team: team, p_lat: coords.lat, p_lng: coords.lng,
+      });
+      if (rpcError) {
+        await supabase.auth.signOut({ scope: "local" });
+        const msg = rpcError.message || "";
+        const lejos = msg.match(/fuera_del_bar:(\d+)/);
+        if (lejos) return { ok: false, error: `Estás a ${lejos[1]} m del bar. Tenés que estar adentro para entrar.` };
+        if (/acceso_rapido_inactivo/.test(msg)) return { ok: false, error: "El acceso rápido se acaba de desactivar. Avisale al staff." };
+        if (/alias_invalido/.test(msg)) return { ok: false, error: "El alias tiene que tener entre 1 y 24 caracteres." };
+        if (/team_invalido/.test(msg))  return { ok: false, error: "Elegí tu team." };
+        if (/sin_ubicacion/.test(msg))  return { ok: false, error: "No pudimos leer tu ubicación. Probá de nuevo." };
+        return { ok: false, error: authErrorMessage(rpcError) };
+      }
+
+      setIsGuest(true);
+      setEsAccesoRapido(true);
+      setSessionReplaced(false);
+      const hydrated = await hydrateProfile(data.user);
+      const profile = {
+        ...(hydrated ?? guestProfile(data.user.id)),
+        name: alias, team, geoOk: true, accesoRapido: true,
+      };
       persistSession(profile);
       setUser(profile);
       setRegStep(5);
@@ -734,6 +834,7 @@ export function useAuth() {
     setUser(null);
     setRegStep(1);
     setIsGuest(false);
+    setEsAccesoRapido(false);
   }, []);
 
   return {
@@ -745,6 +846,7 @@ export function useAuth() {
     completeEmailSignup,
     login,
     loginAsGuest,
+    loginAlias,
     updateUser,
     logout,
     resendConfirmation,
@@ -754,6 +856,8 @@ export function useAuth() {
     deleteAccount,
     loading,
     isGuest,
+    esAccesoRapido,
+    authListo,
     sessionReplaced,
     clearSessionReplaced: () => setSessionReplaced(false),
     // El invitado entra sin `registered`: su perfil nunca llega a true porque no

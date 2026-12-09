@@ -9,7 +9,20 @@ npm run dev       # Vite dev server on port 5173
 npm run build     # Production build to dist/
 npm run preview   # Preview production build
 npm run lint      # ESLint over src/**/*.{js,jsx}
+npm run deploy    # build + wrangler deploy → https://app.bizarrenbar.com.ar
 ```
+
+## Deploy (Cloudflare Workers — Vercel ya no se usa)
+
+- `wrangler.jsonc`: Worker `bizarrapp` con assets estáticos de `dist/` y
+  `not_found_handling: single-page-application` (toda ruta cae en `index.html`).
+- Cuenta de Cloudflare **Sevenheaddragons** (`account_id` fijado en el
+  config); se entra con el usuario pidesarrollador. Ahí vive la zona
+  `bizarrenbar.com.ar`. La raíz del dominio es el WordPress del bar: la app va
+  **solo** en el subdominio `app.`.
+- Las `VITE_*` se hornean en el build local desde `.env`.
+- `public/_headers`: HTML y `sw.js` sin cache, `/assets/*` inmutable.
+- Supabase Auth → URL Configuration: Site URL `https://app.bizarrenbar.com.ar`.
 
 No test suite exists — verification is done by running the app.
 
@@ -43,6 +56,9 @@ Each is essentially an independent React sub-app with its own realtime subscript
 
 **Auth flow:**
 - 5-step registration in `ProfileView` → Supabase Auth user + `profiles` table row
+- **Acceso rápido** (Ajustes → Registro de clientes, excluyente con el registro):
+  alias + team + ubicación verificada por el server (`acceso_rapido_entrar`),
+  sesión anónima persistente. Ver `supabase/AUTH_SETUP.md` → Acceso rápido.
 - Session stored in localStorage, restored via `useAuth.js` on page load
 - `geoOk` boolean from `useGeoGate.js` gates access to Juegos, Escenario, and Pantalla modules
 

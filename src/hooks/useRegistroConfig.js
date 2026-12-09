@@ -3,12 +3,15 @@ import { supabase } from "../lib/supabase";
 
 /**
  * Modalidades de registro de clientes — `admin_ui_config` fila `key='registro'`
- * (migración 20261013200000_registro_modalidades).
+ * (migraciones 20261013200000_registro_modalidades y 20261208120000_acceso_rapido).
  *
- * `value = { version: 1, completo: bool, mailPrimero: bool }`:
- *   completo    → formulario entero con contraseña y mail de confirmación.
- *   mailPrimero → sólo el mail; el link lleva al formulario con el mail fijo.
- *   Las dos apagadas = registro cerrado.
+ * `value = { version: 1, completo: bool, mailPrimero: bool, accesoRapido: bool }`:
+ *   completo     → formulario entero con contraseña y mail de confirmación.
+ *   mailPrimero  → sólo el mail; el link lleva al formulario con el mail fijo.
+ *   accesoRapido → sin cuenta: alias + team, sólo dentro del bar (sesión
+ *                  anónima). EXCLUYENTE con las dos de arriba: prendido, ellas
+ *                  quedan apagadas (lo garantiza también el CHECK de la base).
+ *   Las tres apagadas = registro cerrado.
  *
  * `useRegistroConfig` lo lee la app del cliente (RPC pública, sin sesión).
  * `useRegistroConfigAdmin` lo lee y guarda Ajustes, con el mismo control de
@@ -21,11 +24,28 @@ const CLAVE = "registro";
 const VERSION = 1;
 
 /** Lo que había antes de que existiera la configuración: sólo el registro completo. */
-export const REGISTRO_POR_DEFECTO = Object.freeze({ completo: true, mailPrimero: false });
+export const REGISTRO_POR_DEFECTO = Object.freeze({ completo: true, mailPrimero: false, accesoRapido: false });
 
 function normalizar(value) {
   if (!value || typeof value.completo !== "boolean" || typeof value.mailPrimero !== "boolean") return null;
-  return { completo: value.completo, mailPrimero: value.mailPrimero };
+  const accesoRapido = value.accesoRapido === true;
+  // Excluyente: si por algún motivo llegaran las dos cosas, gana el acceso rápido.
+  return accesoRapido
+    ? { completo: false, mailPrimero: false, accesoRapido: true }
+    : { completo: value.completo, mailPrimero: value.mailPrimero, accesoRapido: false };
+}
+
+/**
+ * Aplica la exclusión al cambiar una modalidad: prender el acceso rápido apaga
+ * el registro, y prender cualquier registro apaga el acceso rápido.
+ */
+export function cambiarModalidad(config, id, valor) {
+  if (id === "accesoRapido") {
+    return valor
+      ? { completo: false, mailPrimero: false, accesoRapido: true }
+      : { ...config, accesoRapido: false };
+  }
+  return { ...config, [id]: valor, ...(valor ? { accesoRapido: false } : {}) };
 }
 
 /** Cliente: modalidades activas. Mientras carga, o si falla, usa el registro de siempre. */
@@ -70,14 +90,22 @@ export function useRegistroConfigAdmin() {
 
   /** Guarda la configuración entera. Tira con un mensaje legible si no se guardó. */
   const guardar = useCallback(async (nueva) => {
-    const value = { version: VERSION, completo: !!nueva.completo, mailPrimero: !!nueva.mailPrimero };
+    const accesoRapido = !!nueva.accesoRapido;
+    const value = {
+      version: VERSION,
+      completo:    accesoRapido ? false : !!nueva.completo,
+      mailPrimero: accesoRapido ? false : !!nueva.mailPrimero,
+      accesoRapido,
+    };
     const { data, error: e } = await supabase
       .from(TABLA).update({ value }).eq("key", CLAVE).eq("updated_at", updatedAt)
       .select("value, updated_at");
     if (e) {
       throw new Error(e.code === "42501"
         ? "Tu usuario no tiene permisos para cambiar el registro."
-        : "No se pudo guardar la configuración del registro.");
+        : e.code === "23514"
+          ? "El acceso rápido no puede estar activo junto con el registro. Falta aplicar la migración 20261208120000_acceso_rapido."
+          : "No se pudo guardar la configuración del registro.");
     }
     if (!data?.length) {
       // Otra sesión guardó antes (o no hay permiso): se recarga lo vigente.

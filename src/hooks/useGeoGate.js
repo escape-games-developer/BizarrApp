@@ -31,10 +31,13 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
  * `onAuthStateChange` — no hay contexto compartido —, así que llamarlo acá
  * duplicaría la suscripción de auth. Lo pasa el que ya tiene la sesión.
  */
-export function useGeoGate(isGuest = false) {
+export function useGeoGate(isGuest = false, { real = false } = {}) {
   const [geoState,   setGeoState]   = useState("idle");
   const [distMeters, setDistMeters] = useState(null);
   const [loading,    setLoading]    = useState(false);
+  // Última posición leída. El acceso rápido se la manda al server, que
+  // recalcula la distancia por su cuenta (no confía en el "ok" del cliente).
+  const [coords,     setCoords]     = useState(null);
 
   const check = useCallback(() => {
     if (!navigator.geolocation) {
@@ -53,6 +56,7 @@ export function useGeoGate(isGuest = false) {
           BAR_LNG
         );
         setDistMeters(Math.round(dist));
+        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
         setGeoState(dist <= GEO_RADIUS ? "ok" : "far");
         setLoading(false);
       },
@@ -65,22 +69,27 @@ export function useGeoGate(isGuest = false) {
   }, []);
 
   useEffect(() => {
-    if (isGuest) return;
+    // `real` (acceso rápido): la ubicación se pide sólo cuando el cliente toca
+    // "Entrar", nunca sola en segundo plano — si no, el permiso del navegador
+    // aparece sin que haya hecho nada y el botón queda trabado esperándolo.
+    if (isGuest || real) return;
     if (geoState === "ok" || geoState === "checking" || geoState === "denied" || geoState === "unavailable") return;
     const id = setInterval(check, 10_000);
     return () => clearInterval(id);
-  }, [isGuest, geoState, check]);
+  }, [isGuest, real, geoState, check]);
 
   // Sesión anónima: el gate se abre sin pedir ubicación. El modo invitado es el
   // único interruptor — no se combina con VITE_SKIP_GEO, que sigue siendo el
   // escape hatch de desarrollo, independiente de esto.
-  if (isGuest || import.meta.env.VITE_SKIP_GEO === "true") {
-    return { geoState: "ok", distMeters: 0, isRestricted: false,
+  // `real`: el acceso rápido necesita la posición de verdad (el server la
+  // valida), así que no toma estos atajos.
+  if (!real && (isGuest || import.meta.env.VITE_SKIP_GEO === "true")) {
+    return { geoState: "ok", distMeters: 0, coords: null, isRestricted: false,
              isChecking: false, loading: false, retry: () => {} };
   }
 
   const isRestricted = geoState !== "ok";
   const isChecking   = geoState === "checking";
 
-  return { geoState, distMeters, isRestricted, isChecking, loading, retry: check };
+  return { geoState, distMeters, coords, isRestricted, isChecking, loading, retry: check };
 }
